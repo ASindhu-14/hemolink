@@ -10,6 +10,11 @@ export default function DonorDashboard({ user }) {
   const [history, setHistory] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+  
+  // Custom states for Accept Animation & Thank You modal
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [animationRequestDetails, setAnimationRequestDetails] = useState(null);
+  const [isFilling, setIsFilling] = useState(false);
 
   useEffect(() => {
     if (user?.id) {
@@ -111,12 +116,29 @@ export default function DonorDashboard({ user }) {
 
   const handleAction = async (matchId, action, reason = '') => {
     try {
-      await recordDonorResponse(matchId, action, reason);
+      if (action === 'accepted') {
+        const matchedReq = feed.find(f => f.id === matchId);
+        setAnimationRequestDetails(matchedReq || { 
+          patientName: 'Patient', 
+          hospital: 'Hospital', 
+          bloodGroup: user?.bloodGroup || 'O Positive' 
+        });
+        setShowSuccessModal(true);
+        setIsFilling(true);
+      }
+
+      // Execute API call and a minimum 2.5s delay in parallel to show the filling animation
+      const apiPromise = recordDonorResponse(matchId, action, reason);
+      const delayPromise = action === 'accepted' 
+        ? new Promise(resolve => setTimeout(resolve, 2500))
+        : Promise.resolve();
+
+      await Promise.all([apiPromise, delayPromise]);
       
       if (action === 'declined') {
         alert(`Declined request. Feedback logged: "${reason}". AI coordinator updated.`);
       } else {
-        alert('Thank you for accepting! Coordinator notified. Please proceed to the hospital.');
+        setIsFilling(false); // Stop filling (sachet fills up completely)
       }
 
       setFeed(prev => prev.filter(f => f.id !== matchId));
@@ -125,6 +147,10 @@ export default function DonorDashboard({ user }) {
       await fetchDonorData();
     } catch (err) {
       console.error('Error recording response:', err);
+      if (action === 'accepted') {
+        setShowSuccessModal(false);
+        setIsFilling(false);
+      }
       alert('Failed to record your response. Please try again.');
     }
   };
@@ -425,6 +451,214 @@ export default function DonorDashboard({ user }) {
           <HemoChat persona="donor" />
         </div>
       </div>
+
+      {/* Success Animation Modal */}
+      {showSuccessModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: 'rgba(15, 23, 42, 0.85)',
+          backdropFilter: 'blur(8px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999,
+          padding: '20px'
+        }}>
+          <div className="glass-card" style={{
+            width: '100%',
+            maxWidth: '440px',
+            background: '#FFFFFF',
+            textAlign: 'center',
+            padding: '30px 24px',
+            borderRadius: '16px',
+            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+            position: 'relative',
+            overflow: 'hidden'
+          }}>
+            {/* Custom CSS styles inside the component to ensure clean animations */}
+            <style>{`
+              @keyframes fillBlood {
+                from { transform: scaleY(0); transform-origin: bottom; }
+                to { transform: scaleY(1); transform-origin: bottom; }
+              }
+              .filling-anim {
+                animation: fillBlood 2.5s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+              }
+              .filled-full {
+                transform: scaleY(1);
+              }
+              @keyframes floatUp {
+                0% { transform: translateY(0) scale(0.6); opacity: 0; }
+                15% { opacity: 0.8; }
+                80% { opacity: 0.4; }
+                100% { transform: translateY(-110px) scale(1.2); opacity: 0; }
+              }
+              .heart-float {
+                position: absolute;
+                bottom: 25px;
+                font-size: 18px;
+                animation: floatUp 2.2s infinite ease-out;
+                opacity: 0;
+              }
+              @keyframes fadeIn {
+                from { opacity: 0; transform: translateY(10px); }
+                to { opacity: 1; transform: translateY(0); }
+              }
+            `}</style>
+
+            {/* Background glowing red circles */}
+            <div style={{
+              position: 'absolute',
+              top: '-50px',
+              left: '-50px',
+              width: '150px',
+              height: '150px',
+              borderRadius: '50%',
+              background: 'rgba(239, 68, 68, 0.05)',
+              filter: 'blur(30px)',
+              pointerEvents: 'none'
+            }} />
+            <div style={{
+              position: 'absolute',
+              bottom: '-50px',
+              right: '-50px',
+              width: '150px',
+              height: '150px',
+              borderRadius: '50%',
+              background: 'rgba(239, 68, 68, 0.05)',
+              filter: 'blur(30px)',
+              pointerEvents: 'none'
+            }} />
+
+            {/* Animation Container */}
+            <div style={{ position: 'relative', height: '170px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+              {/* Floating Hearts Animation */}
+              {isFilling && (
+                <div style={{ position: 'absolute', width: '100%', height: '100%', pointerEvents: 'none' }}>
+                  <div className="heart-float" style={{ left: '35%', animationDelay: '0.1s' }}>❤️</div>
+                  <div className="heart-float" style={{ left: '45%', animationDelay: '0.5s' }}>❤️</div>
+                  <div className="heart-float" style={{ left: '55%', animationDelay: '0.9s' }}>❤️</div>
+                  <div className="heart-float" style={{ left: '65%', animationDelay: '1.3s' }}>❤️</div>
+                  <div className="heart-float" style={{ left: '40%', animationDelay: '1.7s' }}>❤️</div>
+                  <div className="heart-float" style={{ left: '50%', animationDelay: '2.1s' }}>❤️</div>
+                </div>
+              )}
+
+              {/* SVG Blood Bag */}
+              <svg 
+                viewBox="0 0 100 150" 
+                style={{ 
+                  width: '100px', 
+                  height: '150px', 
+                  filter: 'drop-shadow(0 10px 15px rgba(220, 38, 38, 0.15))' 
+                }}
+              >
+                <circle cx="50" cy="10" r="5" fill="none" stroke="#CBD5E1" strokeWidth="2" />
+                <path d="M 45 15 C 45 15, 50 18, 55 15" stroke="#CBD5E1" strokeWidth="2" fill="none" />
+                
+                {/* Sachet Outline */}
+                <path 
+                  d="M 25 15 L 75 15 Q 85 15 85 27 L 85 115 Q 85 127 70 135 L 50 142 L 30 135 Q 15 127 15 115 L 15 27 Q 15 15 25 15 Z" 
+                  fill="none" 
+                  stroke="#E2E8F0" 
+                  strokeWidth="3.5"
+                />
+
+                {/* Sachet Liquid Mask */}
+                <g clipPath="url(#sachet-clip)">
+                  <rect 
+                    className={`blood-fill-liquid ${isFilling ? 'filling-anim' : 'filled-full'}`}
+                    x="10" 
+                    y="15" 
+                    width="80" 
+                    height="130" 
+                    fill="#DC2626" 
+                  />
+                  <ellipse cx="50" cy="40" rx="30" ry="8" fill="rgba(255,255,255,0.15)" />
+                </g>
+
+                {/* Grid markings */}
+                <line x1="25" y1="45" x2="35" y2="45" stroke="rgba(0,0,0,0.1)" strokeWidth="1.5" />
+                <line x1="25" y1="75" x2="40" y2="75" stroke="rgba(0,0,0,0.1)" strokeWidth="1.5" />
+                <line x1="25" y1="105" x2="35" y2="105" stroke="rgba(0,0,0,0.1)" strokeWidth="1.5" />
+                
+                <text x="50" y="78" fill="rgba(0,0,0,0.15)" fontSize="9" fontWeight="bold" textAnchor="middle" fontFamily="sans-serif">HemoLink</text>
+                <text x="50" y="90" fill="rgba(255,255,255,0.4)" fontSize="8" fontWeight="bold" textAnchor="middle" fontFamily="monospace">VOL. 450ML</text>
+
+                <clipPath id="sachet-clip">
+                  <path d="M 25 17 L 75 17 Q 83 17 83 27 L 83 113 Q 83 125 68 133 L 50 139 L 32 133 Q 17 125 17 113 L 17 27 Q 17 17 25 17 Z" />
+                </clipPath>
+              </svg>
+            </div>
+
+            {/* Title & Info */}
+            <h3 style={{ fontSize: '18px', fontWeight: '850', color: '#0F172A', marginBottom: '10px' }}>
+              {isFilling ? 'Recording Donation...' : 'Thank You, Lifesaver!'}
+            </h3>
+            
+            <div style={{ minHeight: '80px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {isFilling ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: '13px', lineHeight: '1.5' }}>
+                  Connecting with HemoAI Coordinator and reserving your primary donor slot for <strong>{animationRequestDetails?.patientName}</strong>...
+                </div>
+              ) : (
+                <div style={{ 
+                  animation: 'fadeIn 0.5s ease-out forwards', 
+                  color: 'var(--text-main)', 
+                  fontSize: '13px', 
+                  lineHeight: '1.5' 
+                }}>
+                  <p style={{ marginBottom: '8px' }}>
+                    You have accepted the request for <strong>{animationRequestDetails?.patientName}</strong> ({animationRequestDetails?.bloodGroup})!
+                  </p>
+                  <div style={{
+                    background: '#F0FDF4',
+                    border: '1px solid #BBF7D0',
+                    borderRadius: '8px',
+                    padding: '10px 12px',
+                    fontSize: '12px',
+                    color: '#166534',
+                    textAlign: 'left',
+                    marginBottom: '10px'
+                  }}>
+                    📍 <strong>Hospital:</strong> {animationRequestDetails?.hospital}<br/>
+                    📞 <strong>Next Step:</strong> The patient's care coordinator will contact you shortly to confirm timing. Please prepare for your visit!
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Action buttons */}
+            <div style={{ marginTop: '20px' }}>
+              <button 
+                onClick={() => {
+                  setShowSuccessModal(false);
+                  setAnimationRequestDetails(null);
+                }}
+                disabled={isFilling}
+                className="btn btn-primary" 
+                style={{ 
+                  width: '100%', 
+                  padding: '10px', 
+                  borderRadius: '8px',
+                  background: isFilling ? '#E2E8F0' : 'var(--success)',
+                  borderColor: isFilling ? '#E2E8F0' : 'var(--success)',
+                  color: isFilling ? '#94A3B8' : '#FFFFFF',
+                  cursor: isFilling ? 'not-allowed' : 'pointer',
+                  fontWeight: '700',
+                  boxShadow: isFilling ? 'none' : '0 4px 6px -1px rgba(22, 101, 52, 0.2)'
+                }}
+              >
+                {isFilling ? 'Finalizing...' : 'Close & Go to Dashboard'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
