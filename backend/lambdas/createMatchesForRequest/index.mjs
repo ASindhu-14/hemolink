@@ -51,11 +51,12 @@ export const handler = async (event) => {
 
     const donors = donorResult.Items || [];
 
-    const compatibleMatches = donors
-      .map((donor) => buildMatch(request, donor))
-      .filter((match) => match !== null)
-      .sort((a, b) => b.match_score - a.match_score)
-      .slice(0, 5);
+    const isBridgeDonor =
+    request.bridge_id &&
+    donor.bridge_id &&
+    request.bridge_id === donor.bridge_id;
+
+    const bridgeRelationshipScore = isBridgeDonor ? 15 : 0;
 
       for (const match of compatibleMatches) {
         await db.send(new PutCommand({
@@ -129,7 +130,8 @@ function buildMatch(request, donor) {
       compatibilityScore +
       eligibilityScore +
       distanceScore +
-      urgencyScore
+      urgencyScore +
+      bridgeRelationshipScore
     )
   );
 
@@ -146,7 +148,11 @@ function buildMatch(request, donor) {
     eligibility_status: donor.eligibility_status || "eligible",
     donor_status: donor.status || "available",
     response_status: "pending",
-    explanation: "Blood group compatible, donor is eligible, and distance score was calculated.",
+    bridge_relationship: isBridgeDonor ? "assigned_bridge_donor" : "general_donor",
+    bridge_priority: isBridgeDonor,
+    explanation: isBridgeDonor
+      ? "Blood group compatible, donor is eligible, nearby, and already linked as a bridge donor."
+      : "Blood group compatible, donor is eligible, and distance score was calculated.",
     created_at: now,
     updated_at: now
   };
