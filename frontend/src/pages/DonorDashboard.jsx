@@ -33,18 +33,47 @@ export default function DonorDashboard({ user }) {
       setIsLoading(true);
       const data = await getDonorDashboard(user.id);
       
-      if (data.pending_matches) {
-        setFeed(data.pending_matches);
+      console.log('Donor dashboard data:', data); // Debug log
+      
+      // Map API response to component state
+      if (data.matching_requests && data.matching_requests.length > 0) {
+        // Transform API response to match component expectations
+        const transformedMatches = data.matching_requests.map(match => ({
+          id: match.match_id || match.request_id,
+          patientName: match.patient_name || 'Patient',
+          bloodGroup: match.blood_group || 'Unknown',
+          units: match.quantity_required || 1,
+          hospital: match.hospital_name || 'Hospital',
+          distance: match.distance_km ? `${match.distance_km} km` : 'Unknown',
+          urgency: match.urgency || 'normal',
+          status: match.response_status || 'pending'
+        }));
+        setFeed(transformedMatches);
+      } else {
+        setFeed([]);
       }
+      
       if (data.donation_history) {
-        setHistory(data.donation_history);
+        const transformedHistory = data.donation_history.map(donation => ({
+          id: donation.donation_id,
+          date: donation.date,
+          patientName: donation.patient_name || 'Patient',
+          hospital: donation.hospital_name || 'Hospital',
+          status: donation.status || 'Verified'
+        }));
+        setHistory(transformedHistory);
       }
-      if (data.hemo_score) {
-        setHScore(data.hemo_score);
+      
+      if (data.summary) {
+        if (data.summary.hemo_score) {
+          setHScore(data.summary.hemo_score);
+        }
+        if (data.summary.availability_status) {
+          setAvailability(data.summary.availability_status);
+        }
       }
-      if (data.availability_status) {
-        setAvailability(data.availability_status);
-      }
+      
+      setError(null);
     } catch (err) {
       console.error('Error fetching donor data:', err);
       setError('Failed to load donor dashboard. Using fallback data.');
