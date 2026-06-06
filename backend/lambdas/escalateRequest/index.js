@@ -15,6 +15,22 @@ const SNS_TOPIC_ARN = process.env.SNS_TOPIC_ARN;
 
 export const handler = async (event) => {
   try {
+    // Extract Cognito Authorizer claims (if configured)
+    const authorizer = event.requestContext?.authorizer;
+    const claims = authorizer?.claims || authorizer?.jwt?.claims;
+
+    if (claims) {
+      const userRole = claims["custom:role"];
+      if (userRole !== "coordinator") {
+        return makeResponse(403, {
+          message: "Forbidden. Only coordinators can escalate blood requests."
+        });
+      }
+      console.log(`Authorized escalation request by coordinator: sub=${claims.sub}, email=${claims.email}`);
+    } else {
+      console.warn("API Gateway Cognito Authorizer claims not detected. Skipping enforcement for local/dev run.");
+    }
+
     const body = typeof event.body === "string"
       ? JSON.parse(event.body || "{}")
       : event;

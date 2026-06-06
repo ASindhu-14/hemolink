@@ -5,13 +5,29 @@ const API_BASE_URL = import.meta.env.DEV
       "https://la85u360gk.execute-api.us-east-1.amazonaws.com"
     ).replace(/\/$/, "");
 
+import { fetchAuthSession } from 'aws-amplify/auth';
+
 async function apiRequest(path, options = {}) {
   let response;
+  let authHeaders = {};
+
+  if (window.isCognitoConfigured) {
+    try {
+      const session = await fetchAuthSession();
+      const token = session.tokens?.idToken?.toString();
+      if (token) {
+        authHeaders["Authorization"] = `Bearer ${token}`;
+      }
+    } catch (err) {
+      console.warn("No active Cognito authentication session or failed to fetch session:", err);
+    }
+  }
 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       headers: {
         "Content-Type": "application/json",
+        ...authHeaders,
         ...(options.headers || {})
       },
       ...options

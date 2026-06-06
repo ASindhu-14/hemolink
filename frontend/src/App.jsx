@@ -16,12 +16,40 @@ function AppContent() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Load user from localStorage on mount
+  // Load user from Cognito or localStorage on mount
   useEffect(() => {
-    const savedUser = localStorage.getItem('hemo_user');
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
+    async function checkUserSession() {
+      if (window.isCognitoConfigured) {
+        try {
+          const { getCurrentUser, fetchUserAttributes } = await import('aws-amplify/auth');
+          const cognitoUser = await getCurrentUser();
+          if (cognitoUser) {
+            const attributes = await fetchUserAttributes();
+            const userInfo = {
+              id: cognitoUser.userId,
+              name: attributes.name || 'HemoLink User',
+              role: attributes['custom:role'] || 'donor',
+              bloodGroup: attributes['custom:blood_group'] || 'O Positive',
+              email: attributes.email || cognitoUser.signInDetails?.loginId,
+              phone: attributes.phone_number || '',
+              age: parseInt(attributes['custom:age'] || '0', 10)
+            };
+            setUser(userInfo);
+            localStorage.setItem('hemo_user', JSON.stringify(userInfo));
+            return;
+          }
+        } catch (error) {
+          console.log("No active Cognito session found on mount. Checking local storage fallback...", error);
+        }
+      }
+      
+      const savedUser = localStorage.getItem('hemo_user');
+      if (savedUser) {
+        setUser(JSON.parse(savedUser));
+      }
     }
+    
+    checkUserSession();
   }, []);
 
   const handleLogin = (userInfo) => {
@@ -34,7 +62,16 @@ function AppContent() {
     else if (userInfo.role === 'requester') navigate('/requester');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (window.isCognitoConfigured) {
+      try {
+        const { signOut } = await import('aws-amplify/auth');
+        await signOut();
+        console.log("Cognito signout successful.");
+      } catch (err) {
+        console.error("Cognito logout error:", err);
+      }
+    }
     setUser(null);
     localStorage.removeItem('hemo_user');
     navigate('/');
