@@ -7,12 +7,16 @@ import HemoChat from '../components/HemoChat';
 // Register ChartJS
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Title, Tooltip, Legend, ArcElement);
 
+const DASHBOARD_SUMMARY_URL = 'https://la85u360gk.execute-api.us-east-1.amazonaws.com/dashboard/summary';
+
 export default function CoordinatorDashboard() {
   const [activeTab, setActiveTab] = useState('monitoring');
   const [isLoading, setIsLoading] = useState(false);
   const [requests, setRequests] = useState([]);
   const [selectedReq, setSelectedReq] = useState(null);
   const [matches, setMatches] = useState([]);
+  const [awsSummary, setAwsSummary] = useState(null);
+  const [summaryStatus, setSummaryStatus] = useState('loading');
   
   // Real-time parsed CSV stats
   const [csvStats, setCsvStats] = useState({
@@ -30,10 +34,10 @@ export default function CoordinatorDashboard() {
   });
 
   const stats = {
-    activeRequests: requests.filter(r => r.status !== 'Completed').length,
-    criticalRequests: requests.filter(r => r.urgency === 'Critical' && r.status !== 'Completed').length,
+    activeRequests: awsSummary?.active_requests ?? requests.filter(r => r.status !== 'Completed').length,
+    criticalRequests: awsSummary?.critical_requests ?? requests.filter(r => r.urgency === 'Critical' && r.status !== 'Completed').length,
     avgMatchTime: '8.4 mins',
-    availableDonors: csvStats.eligible,
+    availableDonors: awsSummary?.available_donors ?? csvStats.eligible,
     networkHealth: 94
   };
 
@@ -53,7 +57,8 @@ export default function CoordinatorDashboard() {
       setRequests(initial);
     }
 
-    // 2. Fetch and Parse Dataset.csv dynamically
+    // 2. Fetch live operational summary and parse Dataset.csv.
+    fetchDashboardSummary();
     fetchDataset();
   }, []);
 
@@ -67,7 +72,29 @@ export default function CoordinatorDashboard() {
     }
   }, [selectedReq]);
 
-  const fetchDataset = async () => {
+  async function fetchDashboardSummary() {
+    setSummaryStatus('loading');
+
+    try {
+      const response = await fetch(DASHBOARD_SUMMARY_URL);
+      if (!response.ok) {
+        throw new Error(`Dashboard summary request failed with status ${response.status}`);
+      }
+
+      const data = await response.json();
+      if (!data.summary || typeof data.summary !== 'object') {
+        throw new Error('Dashboard summary response is missing the summary object');
+      }
+
+      setAwsSummary(data.summary);
+      setSummaryStatus('live');
+    } catch (err) {
+      console.error('Error fetching dashboard summary:', err);
+      setSummaryStatus('fallback');
+    }
+  }
+
+  async function fetchDataset() {
     try {
       const response = await fetch('/Dataset.csv');
       if (!response.ok) {
@@ -149,7 +176,7 @@ export default function CoordinatorDashboard() {
     } catch (err) {
       console.error('Error fetching/parsing CSV:', err);
     }
-  };
+  }
 
   const handleFetchMatches = (req) => {
     setSelectedReq(req);
@@ -290,6 +317,17 @@ export default function CoordinatorDashboard() {
             Flagship interface for Blood Bridge allocations, volunteer status, and automated matching.
           </p>
         </div>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={fetchDashboardSummary}
+          disabled={summaryStatus === 'loading'}
+          style={{ padding: '7px 10px', fontSize: '11px' }}
+          title={awsSummary?.generated_at ? `Generated ${new Date(awsSummary.generated_at).toLocaleString()}` : 'Refresh AWS dashboard summary'}
+        >
+          <RefreshCw size={12} className={summaryStatus === 'loading' ? 'spin' : ''} />
+          {summaryStatus === 'live' ? 'AWS Live' : summaryStatus === 'loading' ? 'Loading AWS' : 'Local Fallback'}
+        </button>
       </div>
 
       {/* KPI Cards Grid */}
