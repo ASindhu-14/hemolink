@@ -1,13 +1,32 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, BarElement, Title, Tooltip, Legend, ArcElement } from 'chart.js';
 import { Line, Doughnut, Bar } from 'react-chartjs-2';
-import { ShieldAlert, Clock, Users, RefreshCw, PhoneCall, Brain, Sparkles, AlertTriangle, Share2, ClipboardCopy, CheckCircle, Info, Database, FileSpreadsheet } from 'lucide-react';
+import { Clock, Users, RefreshCw, PhoneCall, Brain, Sparkles, AlertTriangle, Share2, ClipboardCopy, CheckCircle, Info, Database, FileSpreadsheet } from 'lucide-react';
 import HemoChat from '../components/HemoChat';
+import { createMatchesForRequest, getActiveRequests, getDashboardSummary } from '../api/hemolinkApi';
 
 // Register ChartJS
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, BarElement, Title, Tooltip, Legend, ArcElement);
 
-const DASHBOARD_SUMMARY_URL = 'https://la85u360gk.execute-api.us-east-1.amazonaws.com/dashboard/summary';
+const toDisplayBloodGroup = (bloodGroup = '') => bloodGroup
+  .replace('+', ' Positive')
+  .replace('-', ' Negative');
+
+const capitalize = (value = '') => value.charAt(0).toUpperCase() + value.slice(1);
+
+const mapApiRequest = (request) => ({
+  id: request.request_id,
+  patientName: request.contact_name || 'Patient',
+  bloodGroup: toDisplayBloodGroup(request.blood_group),
+  units: request.quantity_required,
+  hospital: request.hospital_name || 'Hospital not provided',
+  urgency: capitalize(request.urgency),
+  date: request.expected_next_transfusion || request.created_at?.slice(0, 10),
+  status: request.status === 'matched' ? 'Primary Donor Assigned' : 'Searching',
+  age: 'N/A',
+  relationship: request.request_type || 'Request',
+  source: 'aws'
+});
 
 export default function CoordinatorDashboard() {
   const [activeTab, setActiveTab] = useState('monitoring');
@@ -59,6 +78,7 @@ export default function CoordinatorDashboard() {
 
     // 2. Fetch live operational summary and parse Dataset.csv.
     fetchDashboardSummary();
+    fetchActiveRequests();
     fetchDataset();
   }, []);
 
@@ -76,12 +96,7 @@ export default function CoordinatorDashboard() {
     setSummaryStatus('loading');
 
     try {
-      const response = await fetch(DASHBOARD_SUMMARY_URL);
-      if (!response.ok) {
-        throw new Error(`Dashboard summary request failed with status ${response.status}`);
-      }
-
-      const data = await response.json();
+      const data = await getDashboardSummary();
       if (!data.summary || typeof data.summary !== 'object') {
         throw new Error('Dashboard summary response is missing the summary object');
       }
@@ -91,6 +106,20 @@ export default function CoordinatorDashboard() {
     } catch (err) {
       console.error('Error fetching dashboard summary:', err);
       setSummaryStatus('fallback');
+    }
+  }
+
+  async function fetchActiveRequests() {
+    try {
+      const data = await getActiveRequests();
+      const liveRequests = (data.requests || []).map(mapApiRequest);
+      setRequests(liveRequests);
+      setSelectedReq((current) => {
+        if (!current) return null;
+        return liveRequests.find((request) => request.id === current.id) || null;
+      });
+    } catch (err) {
+      console.error('Error fetching active requests; keeping local fallback:', err);
     }
   }
 
@@ -178,48 +207,32 @@ export default function CoordinatorDashboard() {
     }
   }
 
-  const handleFetchMatches = (req) => {
+  const handleFetchMatches = async (req) => {
     setSelectedReq(req);
     setIsLoading(true);
-    
-    setTimeout(() => {
-      setMatches([
-        {
-          donorId: 'usr_89f2a4',
-          name: 'Rohan Sharma',
-          bloodGroup: 'O Positive',
-          distance: '3.2 km',
-          eligibility: 'Eligible',
-          callsToDonation: '0.33',
-          willingness: 92,
-          matchScore: 95,
-          explanation: 'O+ compatible match. Proximate distance (3.2km) and high response rates (0.33 call-to-donation ratio).'
-        },
-        {
-          donorId: 'usr_23b91a',
-          name: 'Vikash Gupta',
-          bloodGroup: 'O Positive',
-          distance: '5.1 km',
-          eligibility: 'Eligible',
-          callsToDonation: '1.20',
-          willingness: 82,
-          matchScore: 84,
-          explanation: 'O+ compatible match. Moderate distance (5.1km) and stable call history.'
-        },
-        {
-          donorId: 'usr_47d10e',
-          name: 'Suhail Khan',
-          bloodGroup: 'O Positive',
-          distance: '8.4 km',
-          eligibility: 'Eligible',
-          callsToDonation: '2.50',
-          willingness: 68,
-          matchScore: 71,
-          explanation: 'O+ compatible. Higher distance (8.4km). Fatigue protection: contacted 12 days ago.'
-        }
-      ]);
+
+    try {
+      const data = await createMatchesForRequest(req.id);
+      setMatches((data.matches || []).map((match) => ({
+        matchId: match.match_id,
+        donorId: match.donor_user_id,
+        name: `Donor ${match.donor_user_id?.slice(-6) || ''}`,
+        bloodGroup: toDisplayBloodGroup(match.blood_group),
+        distance: `${match.distance_km} km`,
+        eligibility: capitalize(match.eligibility_status),
+        callsToDonation: 'Not available',
+        willingness: match.match_score,
+        matchScore: match.match_score,
+        explanation: match.explanation
+      })));
+      await fetchDashboardSummary();
+    } catch (err) {
+      console.error('Error creating donor matches:', err);
+      setMatches([]);
+      alert(err.message || 'Unable to create matches for this request.');
+    } finally {
       setIsLoading(false);
-    }, 500);
+    }
   };
 
   const getStatusSteps = (status) => {
@@ -632,9 +645,9 @@ export default function CoordinatorDashboard() {
                           </p>
                           
                           <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
-                            <button onClick={() => alert(`Outreach SMS sent to ${m.name}`)} className="btn btn-primary" style={{ padding: '4px 8px', fontSize: '10px' }}>
-                              <PhoneCall size={10} /> Send Outreach
-                            </button>
+                            <span className="badge badge-active" style={{ padding: '4px 8px', fontSize: '10px' }}>
+                              <PhoneCall size={10} /> Outreach queued
+                            </span>
                           </div>
                         </div>
                       ))}

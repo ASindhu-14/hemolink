@@ -1,9 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, ShieldCheck, MapPin, ClipboardList, UserCheck, Heart } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, ShieldCheck, MapPin, ClipboardList, UserCheck } from 'lucide-react';
+import { createBloodRequest, createMatchesForRequest } from '../api/hemolinkApi';
+
+const toApiBloodGroup = (bloodGroup) => bloodGroup
+  .replace(' Positive', '+')
+  .replace(' Negative', '-');
 
 export default function EmergencyHub({ user }) {
-  const navigate = useNavigate();
   const isSimplified = user?.role === 'requester';
 
   // State
@@ -15,7 +19,7 @@ export default function EmergencyHub({ user }) {
     hospital: '',
     latitude: 17.3850,
     longitude: 78.4867,
-    urgency: 'Critical',
+    urgency: 'Planned',
     contactNumber: '',
     relationship: 'Family Member',
     consent: false,
@@ -74,31 +78,31 @@ export default function EmergencyHub({ user }) {
 
     try {
       const requestPayload = {
-        patientName: formData.patientName,
-        bloodGroup: formData.bloodGroup,
-        units: parseInt(formData.units),
-        hospital: formData.hospital,
+        request_type: formData.urgency === 'Emergency' ? 'emergency' : 'scheduled',
+        bridge_id: user.id || 'manual',
+        blood_group: toApiBloodGroup(formData.bloodGroup),
+        quantity_required: parseInt(formData.units),
         latitude: parseFloat(formData.latitude),
         longitude: parseFloat(formData.longitude),
-        urgency: formData.urgency,
-        contactNumber: formData.contactNumber,
-        relationship: formData.relationship,
-        consent: formData.consent,
-        dateNeeded: formData.dateNeeded
+        hospital_name: formData.hospital,
+        contact_name: formData.patientName,
+        contact_phone: formData.contactNumber,
+        source: 'frontend',
+        notes: `${formData.relationship}; patient age ${formData.age || 'not provided'}`,
+        ...(formData.urgency === 'Emergency'
+          ? {}
+          : { expected_next_transfusion: formData.dateNeeded })
       };
 
-      const requestResponse = await fetch('https://la85u360gk.execute-api.us-east-1.amazonaws.com/requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestPayload)
-      });
+      const requestResult = await createBloodRequest(requestPayload);
+      const requestId = requestResult.request.request_id;
 
-      if (!requestResponse.ok) {
-        throw new Error('Failed to create blood request. Please check API Gateway status.');
+      let matchResult = null;
+      try {
+        matchResult = await createMatchesForRequest(requestId);
+      } catch (matchErr) {
+        console.error('Request created, but matching could not be started:', matchErr);
       }
-
-      const requestResult = await requestResponse.json();
-      const requestId = requestResult.request?.request_id || requestResult.request_id || `REQ-${Math.floor(10000 + Math.random() * 90000)}`;
 
       // Save request to localStorage so it appears in the dashboards dynamically!
       const existingHistory = localStorage.getItem('hemo_requests_history');
@@ -109,27 +113,17 @@ export default function EmergencyHub({ user }) {
         bloodGroup: formData.bloodGroup,
         units: parseInt(formData.units),
         hospital: formData.hospital,
-        urgency: formData.urgency,
+        urgency: formData.urgency === 'Emergency' ? 'Critical' : 'Scheduled',
         date: formData.dateNeeded,
-        status: 'Searching',
+        status: matchResult?.matches_created > 0 ? 'Donors Contacted' : 'Searching',
         shareLink: `${window.location.origin}/share/${requestId}`
       };
       localStorage.setItem('hemo_requests_history', JSON.stringify([newRequest, ...historyList]));
 
-      // Trigger matching
-      try {
-        await fetch('https://la85u360gk.execute-api.us-east-1.amazonaws.com/matches/create', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ request_id: requestId, requestId: requestId })
-        });
-      } catch (matchErr) {
-        console.error('Error calling Matching Engine:', matchErr);
-      }
-
       setSuccessData({
         requestId: requestId,
-        shareLink: newRequest.shareLink
+        shareLink: newRequest.shareLink,
+        matchesCreated: matchResult?.matches_created || 0
       });
 
     } catch (err) {
@@ -459,31 +453,34 @@ export default function EmergencyHub({ user }) {
           </div>
 
           <div className="form-group">
-            <label className="form-label">Urgency Level</label>
-            <div style={{ display: 'flex', gap: '12px' }}>
+            <label className="form-label">Request Type</label>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px' }}>
                 <input
                   type="radio"
                   name="urgency"
-                  value="Critical"
-                  checked={formData.urgency === 'Critical'}
+                  value="Planned"
+                  checked={formData.urgency === 'Planned'}
+                  onChange={handleChange}
+                  style={{ accentColor: 'var(--success)' }}
+                />
+                <span className="badge badge-active" style={{ fontSize: '9.5px' }}>Planned Transfusion</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px' }}>
+                <input
+                  type="radio"
+                  name="urgency"
+                  value="Emergency"
+                  checked={formData.urgency === 'Emergency'}
                   onChange={handleChange}
                   style={{ accentColor: 'var(--primary)' }}
                 />
-                <span className="badge badge-critical" style={{ fontSize: '9.5px' }}>Critical (Immediate)</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px' }}>
-                <input
-                  type="radio"
-                  name="urgency"
-                  value="Urgent"
-                  checked={formData.urgency === 'Urgent'}
-                  onChange={handleChange}
-                  style={{ accentColor: 'var(--warning)' }}
-                />
-                <span className="badge badge-warning" style={{ fontSize: '9.5px' }}>Urgent (Within 24h)</span>
+                <span className="badge badge-critical" style={{ fontSize: '9.5px' }}>Emergency (Immediate)</span>
               </label>
             </div>
+            <p style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>
+              Planned requests are automatically classified as normal, urgent, or critical from the transfusion date.
+            </p>
           </div>
 
           <div className="form-group" style={{ margin: '20px 0' }}>

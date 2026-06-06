@@ -1,17 +1,34 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-async function apiRequest(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {})
-    },
-    ...options
-  });
+const API_BASE_URL = import.meta.env.DEV
+  ? "/api"
+  : (
+      import.meta.env.VITE_API_BASE_URL ||
+      "https://la85u360gk.execute-api.us-east-1.amazonaws.com"
+    ).replace(/\/$/, "");
 
-  const data = await response.json();
+async function apiRequest(path, options = {}) {
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      },
+      ...options
+    });
+  } catch {
+    throw new Error(
+      "Could not reach the HemoLink API. Check the API Gateway CORS/OPTIONS configuration."
+    );
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  const data = contentType.includes("application/json")
+    ? await response.json()
+    : {};
 
   if (!response.ok) {
-    throw new Error(data.message || "API request failed");
+    throw new Error(data.message || `API request failed (${response.status})`);
   }
 
   return data;
