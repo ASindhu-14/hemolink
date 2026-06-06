@@ -68,3 +68,18 @@ export function getDashboardSummary() {
 export function getActiveRequests() {
   return apiRequest("/requests/active");
 }
+
+export function getDonorDashboard(donorUserId) {
+  return apiRequest(`/donor/dashboard?donor_user_id=${encodeURIComponent(donorUserId)}`);
+}
+
+export function updateDonorAvailability(donorUserId, availabilityStatus, reason = "") {
+  return apiRequest("/donor/availability", {
+    method: "POST",
+    body: JSON.stringify({
+      donor_user_id: donorUserId,
+      availability_status: availabilityStatus,
+      reason
+    })
+  });
+}
