@@ -83,3 +83,29 @@ export function updateDonorAvailability(donorUserId, availabilityStatus, reason 
     })
   });
 }
+
+export function getRequestDetails(requestId) {
+  return apiRequest(`/requests/${encodeURIComponent(requestId)}`);
+}
+
+export function getEscalationQueue() {
+  return apiRequest("/escalation/queue");
+}
+
+export function escalateRequest(requestId) {
+  return apiRequest("/requests/escalate", {
+    method: "POST",
+    body: JSON.stringify({
+      request_id: requestId
+    })
+  });
+}
+
+export function runFollowUpChecks(requestId) {
+  return apiRequest("/follow-ups/check", {
+    method: "POST",
+    body: JSON.stringify({
+      request_id: requestId
+    })
+  });
+}
