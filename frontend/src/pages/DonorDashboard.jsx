@@ -1,54 +1,151 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Award, Heart, Check, X, AlertTriangle, Smile } from 'lucide-react';
 import HemoChat from '../components/HemoChat';
+import { getDonorDashboard, recordDonorResponse, updateDonorAvailability } from '../api/hemolinkApi';
 
 export default function DonorDashboard({ user }) {
   const [availability, setAvailability] = useState('Available');
   const [hScore, setHScore] = useState(95);
-  const [feed, setFeed] = useState([
-    {
-      id: 'REQ-55102-H',
-      patientName: 'Aarav M. (Thalassemia Case)',
-      bloodGroup: 'O Positive',
-      units: 2,
-      hospital: 'Apollo Hospitals, Jubilee Hills',
-      distance: '3.2 km',
-      urgency: 'Critical',
-      status: 'pending'
-    },
-    {
-      id: 'REQ-12093-X',
-      patientName: 'Kavitha R.',
-      bloodGroup: 'O Positive',
-      units: 1,
-      hospital: 'Care Hospitals, Banjara Hills',
-      distance: '5.8 km',
-      urgency: 'Urgent',
-      status: 'pending'
+  const [feed, setFeed] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (user?.id) {
+      fetchDonorData();
     }
-  ]);
+  }, [user]);
 
-  const [history, setHistory] = useState([
-    { id: 'DON-90823', date: '2026-03-05', patientName: 'Aarav Mehta', hospital: 'Apollo Hospitals', status: 'Verified' },
-    { id: 'DON-67291', date: '2025-12-02', patientName: 'Meera Patel', hospital: 'NIMS, Hyderabad', status: 'Verified' }
-  ]);
+  // Auto-refresh every 30 seconds to keep data in sync
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (user?.id && !isLoading) {
+        fetchDonorData();
+      }
+    }, 30000); // Refresh every 30 seconds
 
-  const handleAction = (reqId, action, reason = '') => {
-    console.log(`Responding to match ${reqId} with: ${action}. Reason: ${reason}`);
+    return () => clearInterval(interval);
+  }, [user, isLoading]);
 
-    if (action === 'declined') {
-      alert(`Declined request. Feedback logged: "${reason}". AI coordinator updated.`);
-    } else {
-      alert('Thank you for accepting! Coordinator notified. Please proceed to the hospital.');
+  const fetchDonorData = async () => {
+    try {
+      setIsLoading(true);
+      const data = await getDonorDashboard(user.id);
+      
+      console.log('Donor dashboard data:', data); // Debug log
+      
+      // Map API response to component state
+      if (data.matching_requests && data.matching_requests.length > 0) {
+        // Transform API response to match component expectations
+        const transformedMatches = data.matching_requests.map(match => ({
+          id: match.match_id || match.request_id,
+          patientName: match.patient_name || 'Patient',
+          bloodGroup: match.blood_group || 'Unknown',
+          units: match.quantity_required || 1,
+          hospital: match.hospital_name || 'Hospital',
+          distance: match.distance_km ? `${match.distance_km} km` : 'Unknown',
+          urgency: match.urgency || 'normal',
+          status: match.response_status || 'pending'
+        }));
+        setFeed(transformedMatches);
+      } else {
+        setFeed([]);
+      }
+      
+      if (data.donation_history) {
+        const transformedHistory = data.donation_history.map(donation => ({
+          id: donation.donation_id,
+          date: donation.date,
+          patientName: donation.patient_name || 'Patient',
+          hospital: donation.hospital_name || 'Hospital',
+          status: donation.status || 'Verified'
+        }));
+        setHistory(transformedHistory);
+      }
+      
+      if (data.summary) {
+        if (data.summary.hemo_score) {
+          setHScore(data.summary.hemo_score);
+        }
+        if (data.summary.availability_status) {
+          setAvailability(data.summary.availability_status);
+        }
+      }
+      
+      setError(null);
+    } catch (err) {
+      console.error('Error fetching donor data:', err);
+      setError('Failed to load donor dashboard. Using fallback data.');
+      // Keep default mock data as fallback
+      setFeed([
+        {
+          id: 'REQ-55102-H',
+          patientName: 'Aarav M. (Thalassemia Case)',
+          bloodGroup: 'O Positive',
+          units: 2,
+          hospital: 'Apollo Hospitals, Jubilee Hills',
+          distance: '3.2 km',
+          urgency: 'Critical',
+          status: 'pending'
+        },
+        {
+          id: 'REQ-12093-X',
+          patientName: 'Kavitha R.',
+          bloodGroup: 'O Positive',
+          units: 1,
+          hospital: 'Care Hospitals, Banjara Hills',
+          distance: '5.8 km',
+          urgency: 'Urgent',
+          status: 'pending'
+        }
+      ]);
+      setHistory([
+        { id: 'DON-90823', date: '2026-03-05', patientName: 'Aarav Mehta', hospital: 'Apollo Hospitals', status: 'Verified' },
+        { id: 'DON-67291', date: '2025-12-02', patientName: 'Meera Patel', hospital: 'NIMS, Hyderabad', status: 'Verified' }
+      ]);
+    } finally {
+      setIsLoading(false);
     }
-
-    setFeed(prev => prev.filter(f => f.id !== reqId));
   };
 
-  const handleDeclineWithPrompt = (reqId) => {
+  const handleAction = async (matchId, action, reason = '') => {
+    try {
+      await recordDonorResponse(matchId, action, reason);
+      
+      if (action === 'declined') {
+        alert(`Declined request. Feedback logged: "${reason}". AI coordinator updated.`);
+      } else {
+        alert('Thank you for accepting! Coordinator notified. Please proceed to the hospital.');
+      }
+
+      setFeed(prev => prev.filter(f => f.id !== matchId));
+      
+      // Refetch donor dashboard data to sync with API
+      await fetchDonorData();
+    } catch (err) {
+      console.error('Error recording response:', err);
+      alert('Failed to record your response. Please try again.');
+    }
+  };
+
+  const handleAvailabilityChange = async (status) => {
+    try {
+      await updateDonorAvailability(user.id, status);
+      setAvailability(status);
+      
+      // Refetch to sync with API
+      await fetchDonorData();
+    } catch (err) {
+      console.error('Error updating availability:', err);
+      alert('Failed to update availability. Please try again.');
+    }
+  };
+
+  const handleDeclineWithPrompt = (matchId) => {
     const reason = prompt('Please let our AI Coordinator know the reason (e.g. Too far, Busy today, Health check):');
     if (reason !== null) {
-      handleAction(reqId, 'declined', reason || 'No details provided');
+      handleAction(matchId, 'declined', reason || 'No details provided');
     }
   };
 
@@ -56,11 +153,35 @@ export default function DonorDashboard({ user }) {
     <div className="container dashboard-container">
       
       {/* Page Title & Welcome message - Outside Card for Uniformity */}
-      <div style={{ marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '24px', fontWeight: '850', color: '#0F172A', margin: 0 }}>Donor Dashboard</h1>
-        <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '4px' }}>
-          Welcome back, <strong>{user?.name || 'Rohan Sharma'}</strong> &bull; Group: <strong className="text-primary">{user?.bloodGroup || 'O Positive'}</strong>
-        </p>
+      <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <h1 style={{ fontSize: '24px', fontWeight: '850', color: '#0F172A', margin: 0 }}>Donor Dashboard</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginTop: '4px' }}>
+            Welcome back, <strong>{user?.name || 'Rohan Sharma'}</strong> &bull; Group: <strong className="text-primary">{user?.bloodGroup || 'O Positive'}</strong>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={fetchDonorData}
+          disabled={isLoading}
+          style={{
+            padding: '8px 12px',
+            fontSize: '12px',
+            fontWeight: '600',
+            borderRadius: '6px',
+            border: '1px solid var(--border-color)',
+            background: '#FFFFFF',
+            color: 'var(--text-muted)',
+            cursor: isLoading ? 'not-allowed' : 'pointer',
+            opacity: isLoading ? 0.6 : 1,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px'
+          }}
+          title="Refresh donor requests"
+        >
+          🔄 {isLoading ? 'Refreshing...' : 'Refresh'}
+        </button>
       </div>
 
       {/* Top Profile Summary Card */}
@@ -116,7 +237,7 @@ export default function DonorDashboard({ user }) {
                   <button
                     key={opt}
                     type="button"
-                    onClick={() => setAvailability(opt)}
+                    onClick={() => handleAvailabilityChange(opt)}
                     style={{
                       flex: 1,
                       padding: '8px 4px',
@@ -200,6 +321,33 @@ export default function DonorDashboard({ user }) {
                 </div>
               </div>
             ))
+          ) : isLoading ? (
+            <div className="glass-card info-card text-center" style={{ color: 'var(--text-muted)', background: '#FFFFFF' }}>
+              <div style={{ fontSize: '24px', marginBottom: '10px' }}>⏳</div>
+              <h4 style={{ color: '#0F172A', marginBottom: '2px' }}>Loading Requests...</h4>
+              <p style={{ fontSize: '12px' }}>Fetching matching blood requests.</p>
+            </div>
+          ) : error ? (
+            <div className="glass-card info-card text-center" style={{ color: 'var(--primary)', background: '#FEE2E2', border: '1px solid var(--primary)' }}>
+              <AlertTriangle size={28} style={{ marginBottom: '10px', display: 'inline-block' }} />
+              <h4 style={{ color: '#0F172A', marginBottom: '2px' }}>Connection Issue</h4>
+              <p style={{ fontSize: '12px' }}>{error}</p>
+              <button
+                onClick={fetchDonorData}
+                style={{
+                  marginTop: '10px',
+                  padding: '6px 12px',
+                  fontSize: '12px',
+                  background: 'var(--primary)',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: '4px',
+                  cursor: 'pointer'
+                }}
+              >
+                Try Again
+              </button>
+            </div>
           ) : (
             <div className="glass-card info-card text-center" style={{ color: 'var(--text-muted)', background: '#FFFFFF' }}>
               <Check size={28} className="text-success" style={{ marginBottom: '10px', display: 'inline-block' }} />

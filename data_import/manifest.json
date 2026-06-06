@@ -1,0 +1,14 @@
+{
+  "source": "Dataset.csv",
+  "donors_import_rows": 4442,
+  "donor_affiliations_import_rows": 705,
+  "patients_import_rows": 84,
+  "bridge_mappings_import_rows": 625,
+  "bridge_mappings_ready_now_rows": 301,
+  "bridge_summary_rows": 79,
+  "roles_in_donors_import": {
+    "Emergency Donor": 2378,
+    "Bridge Donor": 2061,
+    "Volunteer": 3
+  }
+}
