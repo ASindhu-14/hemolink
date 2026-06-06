@@ -1,0 +1,29 @@
+{
+  "short_name": "HemoLink",
+  "name": "HemoLink Blood Support",
+  "description": "AI-assisted Care Coordination & Blood Donation Platform",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any"
+    },
+    {
+      "src": "favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "favicon.svg",
+      "type": "image/svg+xml",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#F8FAFC",
+  "theme_color": "#D32F2F",
+  "display": "standalone",
+  "orientation": "portrait"
+}
