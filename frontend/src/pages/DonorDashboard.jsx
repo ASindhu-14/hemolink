@@ -74,7 +74,9 @@ export default function DonorDashboard({ user }) {
           setHScore(data.summary.hemo_score);
         }
         if (data.summary.availability_status) {
-          setAvailability(data.summary.availability_status);
+          const status = data.summary.availability_status;
+          const capitalizedStatus = status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
+          setAvailability(capitalizedStatus);
         }
       }
       

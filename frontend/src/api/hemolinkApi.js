@@ -94,7 +94,7 @@ export function updateDonorAvailability(donorUserId, availabilityStatus, reason 
     method: "POST",
     body: JSON.stringify({
       donor_user_id: donorUserId,
-      availability_status: availabilityStatus,
+      availability_status: String(availabilityStatus).toLowerCase(),
       reason
     })
   });

@@ -45,20 +45,40 @@ export const handler = async (event) => {
       });
     }
 
+    const compatibleGroups = getCompatibleBloodGroups(request.blood_group);
+    const expressionAttributeValues = {
+      ":eligible": "eligible",
+      ":available": "available",
+      ":active": "active"
+    };
+    compatibleGroups.forEach((bg, idx) => {
+      expressionAttributeValues[`:bg${idx}`] = bg;
+    });
+    const bgPlaceholders = compatibleGroups.map((_, idx) => `:bg${idx}`).join(", ");
+
     const donorResult = await db.send(new ScanCommand({
-      TableName: DONORS_TABLE
+      TableName: DONORS_TABLE,
+      FilterExpression: `blood_group IN (${bgPlaceholders}) AND eligibility_status = :eligible AND (#status = :available OR #status = :active)`,
+      ExpressionAttributeNames: {
+        "#status": "status"
+      },
+      ExpressionAttributeValues: expressionAttributeValues
     }));
 
     const donors = donorResult.Items || [];
 
-    const isBridgeDonor =
-    request.bridge_id &&
-    donor.bridge_id &&
-    request.bridge_id === donor.bridge_id;
+    const compatibleMatches = [];
+    for (const donor of donors) {
+      const match = buildMatch(request, donor);
+      if (match) {
+        compatibleMatches.push(match);
+      }
+    }
 
-    const bridgeRelationshipScore = isBridgeDonor ? 15 : 0;
+    compatibleMatches.sort((a, b) => b.match_score - a.match_score);
+    const topMatches = compatibleMatches.slice(0, 10);
 
-      for (const match of compatibleMatches) {
+    for (const match of topMatches) {
         await db.send(new PutCommand({
           TableName: MATCHES_TABLE,
           Item: match
@@ -82,8 +102,8 @@ export const handler = async (event) => {
 
     return makeResponse(200, {
       request_id: requestId,
-      matches_created: compatibleMatches.length,
-      matches: compatibleMatches
+      matches_created: topMatches.length,
+      matches: topMatches
     });
 
   } catch (error) {
@@ -123,6 +143,13 @@ function buildMatch(request, donor) {
   let urgencyScore = 5;
   if (request.urgency === "critical") urgencyScore = 10;
   if (request.urgency === "urgent") urgencyScore = 7;
+
+  const isBridgeDonor =
+    request.bridge_id &&
+    donor.bridge_id &&
+    request.bridge_id === donor.bridge_id;
+
+  const bridgeRelationshipScore = isBridgeDonor ? 15 : 0;
 
   const matchScore = Math.min(
     100,
@@ -207,4 +234,18 @@ function makeResponse(statusCode, body) {
     },
     body: JSON.stringify(body)
   };
+}
+
+function getCompatibleBloodGroups(patientBloodGroup) {
+  const compatibility = {
+    "O-": ["O-"],
+    "O+": ["O-", "O+"],
+    "A-": ["O-", "A-"],
+    "A+": ["O-", "O+", "A-", "A+"],
+    "B-": ["O-", "B-"],
+    "B+": ["O-", "O+", "B-", "B+"],
+    "AB-": ["O-", "A-", "B-", "AB-"],
+    "AB+": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"]
+  };
+  return compatibility[patientBloodGroup] || [];
 }

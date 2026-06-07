@@ -134,7 +134,9 @@ export default function CoordinatorDashboard() {
       const lines = text.split('\n');
       if (lines.length < 2) return;
       
-      const headers = lines[0].split(',').map(h => h.trim());
+      const cleanValue = (val) => val ? val.trim().replace(/^"|"$/g, '') : '';
+      
+      const headers = lines[0].split(',').map(cleanValue);
       const roleIdx = headers.indexOf('role');
       const activeStatusIdx = headers.indexOf('user_donation_active_status');
       const eligibilityIdx = headers.indexOf('eligibility_status');
@@ -158,14 +160,14 @@ export default function CoordinatorDashboard() {
       for (let i = 1; i < lines.length; i++) {
         const line = lines[i].trim();
         if (!line) continue;
-        const cells = line.split(',');
+        const cells = line.split(',').map(cleanValue);
         if (cells.length < headers.length) continue;
 
         computed.totalRows++;
-        const role = cells[roleIdx]?.trim();
-        const activeStatus = cells[activeStatusIdx]?.trim();
-        const eligibility = cells[eligibilityIdx]?.trim();
-        const ratioStr = cells[ratioIdx]?.trim();
+        const role = cells[roleIdx];
+        const activeStatus = cells[activeStatusIdx];
+        const eligibility = cells[eligibilityIdx];
+        const ratioStr = cells[ratioIdx];
 
         if (role === 'Emergency Donor') computed.emergencyDonors++;
         else if (role === 'Bridge Donor') computed.bridgeDonors++;
